@@ -75,6 +75,15 @@ The feature set is frozen for this alpha. Managed inline multiline-paste composi
 
 Windows 11 x64 is the current target; local evidence is from build 26300.10251. Other Windows builds, ARM64 and clean-machine deployment remain unqualified. Native multiline editing depends on the receiving application; the paste review dialog is the fallback. Search, capture and command output tools are bounded. Read [Compatibility](docs/public/COMPATIBILITY.md) before relying on a workflow. Build instructions do not establish bit-for-bit reproducibility.
 
+## Screenshots
+
+- [Main terminal](docs/screenshots/terminal.png)
+- [Workspace with tabs and panes](docs/screenshots/workspace.png)
+- [Command history and output comparison](docs/screenshots/comparison.png)
+- [Protocol inspector](docs/screenshots/diagnostics.png)
+- [Capture replay](docs/screenshots/replay.png)
+- [Action palette](docs/screenshots/palette.png)
+
 ## Licence
 
 MIT
