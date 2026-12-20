@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "dependencies": {
+    "zig": {
+      "version": "0.17.1",
+      "target": "x86_64-windows",
+      "exe_path": "experiments/A1/toolchain/0.17.1/zig-x86_64-windows-0.17.1/zig.exe",
+      "exe_sha256": "8D6F248CDB0FC2ECD5E17C5282EF3F8A4B614BEAC12E6D27D12462CDE59FE56B",
+      "archive_sha256": "B03F477A1943673E02ACA0F570E8030DFFD536CE1F45CBC4D3326EC31159562E",
+      "license": "MIT",
+      "acquisition": "experiments/A1/Acquire.ps1"
+    },
+    "libghostty_vt": {
+      "version": "1.1.0",
+      "tag": "vt-1.1.0",
+      "upstream": "https://github.com/ghostty-org/ghostty",
+      "bundle_dir": "experiments/A0/vendor/1.1.0/ghostty-vt-1.1.0-x86_64-windows-gnu",
+      "dll_path": "experiments/A0/vendor/1.1.0/ghostty-vt-1.1.0-x86_64-windows-gnu/bin/ghostty-vt.dll",
+      "dll_sha256": "EE214517B438C068EF941D7C60CBA24B92DF00BC61B5810118756C66BAC040A1",
+      "license": "MIT",
+      "acquisition": "experiments/A0/Verify.ps1"
+    },
+    "tomlc17": {
+      "upstream": "https://github.com/cktan/tomlc17",
+      "tag": "R20260515",
+      "commit": "93f6a3eedeaeba594cd6b8831222e1e036823142",
+      "license": "MIT",
+      "acquisition": "deps/Acquire.ps1",
+      "files": {
+        "LICENSE": {
+          "path": "vendor/tomlc17/LICENSE",
+          "url": "https://raw.githubusercontent.com/cktan/tomlc17/93f6a3eedeaeba594cd6b8831222e1e036823142/LICENSE",
+          "sha256": "F949D0976F85076C96FC5122F0632B5A1B806D8B2BADBE968C42C97230E6E79E"
+        },
+        "tomlc17.h": {
+          "path": "vendor/tomlc17/tomlc17.h",
+          "url": "https://raw.githubusercontent.com/cktan/tomlc17/93f6a3eedeaeba594cd6b8831222e1e036823142/src/tomlc17.h",
+          "sha256": "29C0909092F4B23C7EDCE705167064F4A90548DB5334B4AA2CD95D7AD801ADB9"
+        },
+        "tomlc17.c": {
+          "path": "vendor/tomlc17/tomlc17.c",
+          "url": "https://raw.githubusercontent.com/cktan/tomlc17/93f6a3eedeaeba594cd6b8831222e1e036823142/src/tomlc17.c",
+          "sha256": "41CEDEF3C1214A5BBFAC750BD2017AC7BA2952429B436AF50F2582DECF6E29CF"
+        }
+      }
+    }
+  }
+}

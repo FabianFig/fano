@@ -1,0 +1,37 @@
+pub const win32 = @import("platform/win32.zig");
+pub const window = @import("platform/window.zig");
+pub const schema = @import("config/schema.zig");
+pub const actions = @import("config/actions.zig");
+pub const toml_loader = @import("config/toml_loader.zig");
+pub const kitty_import = @import("config/kitty_import.zig");
+pub const profiles = @import("terminal/profiles.zig");
+pub const session = @import("terminal/session.zig");
+pub const commands = @import("terminal/commands.zig");
+pub const bookmarks = @import("terminal/bookmarks.zig");
+pub const output_export = @import("terminal/output_export.zig");
+pub const command_diff = @import("terminal/command_diff.zig");
+pub const layout = @import("session/layout.zig");
+pub const manager = @import("session/manager.zig");
+pub const workspace = @import("workspace.zig");
+pub const workspace_store = @import("workspace_store.zig");
+pub const conpty = @import("pty/conpty.zig");
+pub const keyboard = @import("input/keyboard.zig");
+pub const selection = @import("input/selection.zig");
+pub const paste = @import("input/paste.zig");
+pub const bridge = @import("render/bridge.zig");
+pub const renderer = @import("render/renderer.zig");
+pub const search_regex = @import("search/regex.zig");
+pub const search_engine = @import("search/engine.zig");
+pub const env_classify = @import("env/classify.zig");
+pub const env_paths = @import("env/paths.zig");
+pub const env_quoting = @import("env/quoting.zig");
+pub const env_discovery = @import("env/discovery.zig");
+pub const app = @import("app.zig");
+pub const env_desktop = @import("env/desktop.zig");
+pub const protocol = @import("diagnostics/protocol.zig");
+pub const capture = @import("diagnostics/capture.zig");
+pub const metrics = @import("diagnostics/metrics.zig");
+
+pub const worker_thread = @import("platform/thread.zig");
+
+pub const replay = @import("diagnostics/replay.zig");

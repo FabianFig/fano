@@ -1,0 +1,10 @@
+# Explicit optional configuration; the normal distributed default stays off.
+default_profile = "pwsh"
+[graphics]
+enabled = true
+kitty = true
+iterm2 = true
+session_cpu_mib = 96
+session_gpu_mib = 96
+process_cpu_mib = 128
+process_gpu_mib = 96

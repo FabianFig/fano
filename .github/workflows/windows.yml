@@ -1,0 +1,53 @@
+name: Windows verification
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  headless:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Acquire pinned toolchain and libraries
+        shell: pwsh
+        run: .\tools\Acquire-BuildDependencies.ps1 -Download
+      - name: Stage public source identity
+        shell: pwsh
+        run: .\tools\Stage-ReleaseSource.ps1 -OutDir build/staging/ci-source
+      - name: Build six variants and verify ordinary graphics gate
+        shell: pwsh
+        run: |
+          $id = (Get-Content build/staging/ci-source/SOURCE_MANIFEST.json -Raw | ConvertFrom-Json).source_id
+          .\Build.ps1 -Optimize All -Release -SkipTests -SourceId $id
+          .\Build.ps1 -Optimize All -Release -SkipTests -Graphics -SourceId $id
+      - name: Run ordinary unit tests
+        shell: pwsh
+        run: |
+          $m = Get-Content deps/dependencies.json -Raw | ConvertFrom-Json
+          foreach ($mode in 'Debug','ReleaseSafe','ReleaseFast') {
+            & $m.dependencies.zig.exe_path build test "-Doptimize=$mode" --summary all
+            if ($LASTEXITCODE) { throw "ordinary tests failed: $mode" }
+          }
+      - name: Run graphics core tests in all optimization modes
+        shell: pwsh
+        run: |
+          $zig = (Get-Content deps/dependencies.json -Raw | ConvertFrom-Json).dependencies.zig.exe_path
+          foreach ($mode in @('Debug','ReleaseSafe','ReleaseFast')) {
+            & $zig build test-graphics "-Doptimize=$mode" --summary all
+            if ($LASTEXITCODE -ne 0) { throw "graphics tests failed: $mode" }
+          }
+      - name: Check Zig formatting
+        shell: pwsh
+        run: |
+          $zig = (Get-Content deps/dependencies.json -Raw | ConvertFrom-Json).dependencies.zig.exe_path
+          $files = @('build.zig') + @(Get-ChildItem src, tests -Recurse -Filter *.zig | ForEach-Object FullName)
+          & $zig fmt --check $files
+      - name: Build local portable packages
+        shell: pwsh
+        run: .\tools\Package-ReleaseCandidate.ps1 -SourceDir build/staging/ci-source -OrdinaryBin build/release-fast/bin -GraphicsBin build/candidate/release-fast/bin -OutDir build/staging/ci-fano

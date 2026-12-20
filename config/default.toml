@@ -1,0 +1,191 @@
+# Configuration for the Windows native terminal emulator (application: Fano).
+# Format: TOML v1.0/1.1 (parsed cleanly by cktan/tomlc17).
+# Keep personal settings in %APPDATA%\fano\config.toml or --config <path>;
+# keep this distributed default file free of personal paths, keys, or secrets.
+
+default_profile = "pwsh"
+
+[input]
+paste_mode = "auto" # auto/direct: negotiated paste; review: native editing or bounded review
+# Override per shell with paste_mode = "review" in [profiles.pwsh], etc.
+
+[terminal]
+scrollback_lines = 10000
+conpty_backend = "inbox" # "inbox" (kernel32) or "preview" (verified B1 package)
+
+[window]
+width = 1080
+height = 660
+maximized = false
+padding_x = 8
+padding_y = 6
+title_bar_height = 28
+control_size = 10
+control_style = "circle" # "circle" or "square"
+control_placement = "right" # "right" or "left"
+decorations = "minimal"     # "minimal" or "none"
+focus_mode = false
+backdrop = "acrylic"     # "acrylic", "mica", "tabbed", "none", or "opaque"
+background_opacity = 0.78
+title_mode = "concise"   # "concise", "shell_cwd", "raw", or "static"
+# title = ""             # Optional fixed custom title override
+
+[font]
+family = "Cascadia Code"
+fallback = "JetBrainsMono NF" # Optional preferred fallback/PUA family; OS fallback follows automatically
+size = 11.0
+weight = "regular"            # thin, extralight, light, regular, medium, semibold, bold, extrabold, black, or 100..999
+ligatures = true
+cell_spacing_x = 0
+cell_spacing_y = 0
+
+[cursor]
+style = "block" # "block", "beam", or "underline"
+blink = false
+color = "#7AA2F7"
+# text_color = "#111318" # Optional block-cursor glyph foreground color (unset uses background)
+
+[bell]
+mode = "visual" # "none", "visual", or "system"
+duration_ms = 120
+
+[security]
+paste_policy = "warn_control" # "allow", "warn_multiline", "warn_control", or "warn_all"
+confirm_unsafe_paste = true
+allow_project_config = false
+
+[shell_integration]
+enabled = false # OSC 133 command markers and command navigation
+indicators = false # Small command-state marks in available left padding (requires enabled = true)
+command_text = false # Store explicitly shell-reported command text (privacy-sensitive)
+
+[tabs]
+visibility = "auto" # "auto" (show when >=2 tabs), "always", or "never"
+placement = "titlebar" # "titlebar", "top", or "bottom"
+strip_height = 26
+tab_max_width = 200
+show_activity_indicators = true
+show_unread_indicator = true
+
+[panes]
+min_cols = 16
+min_rows = 6
+splitter_width = 2
+inactive_dim = 0.14
+
+[sessions]
+max_sessions = 32
+max_tabs = 16
+max_panes_per_tab = 16
+confirm_close_busy = true
+activity_cooldown_ms = 1500
+
+[search]
+case_sensitive = false
+regex = false
+wrap = true
+scope = "pane" # "pane", "tab", or "window"
+highlight_color = "#E0B872"
+active_highlight_color = "#7AA2F7"
+
+[interoperability]
+enabled = true
+discover_shells = true
+discover_wsl = true
+wsl_translation_timeout_ms = 400
+
+[desktop]
+file_drop = true
+path_quoting = "auto" # "auto", "posix", "powershell", or "cmd"
+confirm_external_links = true
+
+[colors]
+foreground = "#DCE2EE"
+background = "#111318"
+selection_background = "#3D59A1"
+# selection_foreground = "#DCE2EE" # Optional explicit override; unset preserves underlying cell foreground
+palette = [
+  "#1B1E26", "#E06C75", "#8FBC8B", "#E0B872",
+  "#7AA2F7", "#BB9AF7", "#73DACA", "#C0CAF5",
+  "#565F89", "#F7768E", "#9ECE6A", "#E0AF68",
+  "#89B4FA", "#C6A0F6", "#7DCFFF", "#DCE2EE",
+]
+
+# [themes.slate_dark]
+# foreground = "#DCE2EE"
+# background = "#111318"
+# selection_background = "#3D59A1"
+# cursor = "#7AA2F7"
+
+[keybindings]
+# "ctrl+shift+c" = "copy"
+# "ctrl+shift+v" = "paste"
+# "ctrl+equal" = "font_increase"
+# "ctrl+minus" = "font_decrease"
+# "ctrl+0" = "font_reset"
+# "ctrl+shift+up" = "opacity_increase"
+# "ctrl+shift+down" = "opacity_decrease"
+# "ctrl+shift+0" = "opacity_reset"
+# "ctrl+shift+r" = "reload_config"
+# "ctrl+shift+z" = "toggle_focus_mode"
+# "f11" = "toggle_fullscreen"
+# "ctrl+shift+n" = "new_window"
+# "ctrl+shift+q" = "close_window"
+# "ctrl+shift+t" = "new_tab"
+# "ctrl+shift+w" = "close_pane"
+# "ctrl+shift+o" = "split_horizontal"
+# "ctrl+shift+e" = "split_vertical"
+# "ctrl+shift+d" = "duplicate_session"
+# "ctrl+shift+m" = "toggle_pane_maximize"
+# "ctrl+tab" = "next_tab"
+# "ctrl+shift+tab" = "prev_tab"
+# Built-in command workflow shortcuts (override here if needed):
+# "ctrl+shift+h" = "open_command_history"
+# "ctrl+alt+shift+q" = "open_workspace_manager"
+# "ctrl+alt+shift+w" = "save_workspace"
+# "ctrl+alt+shift+e" = "export_command_output"
+# "ctrl+alt+shift+l" = "export_command_block"
+# "ctrl+alt+shift+d" = "compare_command_outputs"
+# "ctrl+alt+shift+i" = "inspect_history_selection"
+# "ctrl+alt+shift+j" = "toggle_history_bookmarks"
+# "ctrl+alt+shift+p" = "toggle_history_output_preview"
+# "ctrl+alt+shift+a" = "mark_history_compare_anchor"
+# "ctrl+alt+shift+n" = "edit_history_bookmark_label"
+# "ctrl+alt+shift+m" = "bookmark_current_view"
+# "ctrl+alt+shift+k" = "bookmark_current_command"
+# "ctrl+alt+pageup" = "bookmark_previous"
+# "ctrl+alt+pagedown" = "bookmark_next"
+# "ctrl+alt+shift+backspace" = "remove_bookmark"
+
+[env]
+# Global environment overrides applied to spawned shells (e.g. MY_VAR = "value")
+
+# Built-in shell profiles (advertised as available only when required executables exist locally).
+# Users may override or define custom [profiles.<name>] tables cleanly.
+[profiles.pwsh]
+shell = "pwsh"
+args = ["-NoLogo"]
+
+[profiles.cmd]
+shell = "cmd"
+args = ["/d"]
+
+[profiles.git-bash]
+shell = "git-bash"
+args = ["--login", "-i"]
+
+[profiles.msys2-bash]
+shell = "msys2-bash"
+args = ["--login", "-i"]
+
+[profiles.msys2-fish]
+shell = "msys2-fish"
+args = ["-l"]
+
+[profiles.wsl-bash]
+shell = "wsl-bash"
+args = ["--exec", "bash", "-l"]
+
+[profiles.wsl-fish]
+shell = "wsl-fish"
+args = ["--exec", "fish", "-l"]

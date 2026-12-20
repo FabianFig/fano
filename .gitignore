@@ -1,0 +1,24 @@
+# Production build outputs and Zig caches
+/build/
+/zig-out/
+/.zig-cache/
+/cache/
+/vendor/*
+!/vendor/tomlc17/
+*.exe
+*.dll
+*.lib
+*.pdb
+*.obj
+*.o
+*.cso
+
+# Keep dependency manifests and pinned non-binary metadata; binaries live outside Git
+!experiments/**/toolchain-manifest.json
+!experiments/**/backend-manifest.json
+
+# Private or local test configs / scratch outputs
+*.local.toml
+/config.local.toml
+/measured/
+/tmp/

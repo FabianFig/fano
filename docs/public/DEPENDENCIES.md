@@ -1,0 +1,9 @@
+# Dependencies and redistribution
+
+Fano's established owner-approved licence is MIT (`LICENSE`). Dependency pins remain in `deps/dependencies.json`; the runtime DLL is libghostty-vt 1.1.0, tag vt-1.1.0, commit 58deb5fb92503433c9da25047f9e7932b0ef1a2c. Its SHA-256 is EE214517B438C068EF941D7C60CBA24B92DF00BC61B5810118756C66BAC040A1. tomlc17 R20260515 / 93f6a3eedeaeba594cd6b8831222e1e036823142 is compiled into Fano. Both are MIT and their notices are included.
+
+The DLL's linked third-party components and the executable's compiled Zig/LLVM/mingw runtime require additional notices; these are distributed in `licenses/` and enumerated in [THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES.md). The exact upstream Ghostty component inventory is retained. No additional external PNG codec is used; the bounded application decoder uses Zig's standard library. No fonts are bundled. Rendering and inbox transport DLLs come from Windows, not this ZIP. PE import inspection and development-workstation extraction tests are narrower than an independent clean-machine test.
+
+Build tooling pins Zig 0.17.1 and checks its executable/archive hashes. Use `tools/Acquire-BuildDependencies.ps1 -Download` under PowerShell 7.2+ with Git for Windows/OpenSSL and Windows SDK already installed. Publisher-signature and digest checks occur in the pinned helpers. Toolchains and caches are excluded from public source and runtime archives. See [Development](DEVELOPMENT.md).
+
+Preview ConPTY 1.26.261109003-preview is optional and excluded. Its official NuGet metadata declares MIT; cached nuspec inspection agrees, but this release retains the separate-acquisition policy and makes no general redistribution determination for other package contents or versions. [Graphics](GRAPHICS.md) gives the official source, exact layout and enforced file hashes. No Windows system replacement or global installation is needed.

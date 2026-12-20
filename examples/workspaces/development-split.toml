@@ -1,0 +1,46 @@
+[workspace]
+version = 1
+name = "Development split"
+
+[[windows]]
+width = 1440
+height = 900
+maximized = false
+
+[[tabs]]
+window = 0
+root = 0
+focused_pane = 1
+label = "Code and logs"
+
+[[panes]]
+tab = 0
+profile = "pwsh"
+cwd = ""
+
+[[panes]]
+tab = 0
+profile = "wsl-fish"
+cwd = ""
+
+[[nodes]]
+tab = 0
+kind = "split"
+axis = "vertical"
+ratio = 0.62
+first = 1
+second = 2
+
+[[nodes]]
+tab = 0
+kind = "leaf"
+pane = 0
+
+[[nodes]]
+tab = 0
+kind = "leaf"
+pane = 1
+
+[selection]
+window = 0
+tab = 0
