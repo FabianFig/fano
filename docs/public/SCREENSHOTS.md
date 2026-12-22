@@ -1,18 +1,25 @@
-# Authentic capture plan
+# Documentation screenshots
 
-Screenshots are optional documentation work after physical acceptance. No generated mockup represents Fano behavior. The agent does not open visible windows or capture the desktop.
+All public screenshots in `docs/screenshots/` are captured from the published ordinary executable (`fano.exe`, inline graphics disabled) using harmless synthetic content. No mockups or simulated features represent Fano behavior.
 
-Owner procedure: extract the accepted archive, record its executable hash/version and use harmless synthetic commands. Crop to Fano; inspect titles, paths, command history, wallpaper and other windows before sharing. A private owner-configured appearance may be used only after explicitly reviewing the image for disclosure. Keep the distributed default as a separate comparison.
+## Capture environment guidelines
 
-| Capture | Exact setup | What to show |
+When refreshing screenshots:
+
+1. Extract the published `fano-v0.1.0-alpha-windows-x64.zip` archive and verify its SHA-256 against `SHA256SUMS.txt`.
+2. Use a neutral working directory (no personal usernames, machine names, private paths, or shell history) and an opaque background (`backdrop = "opaque"`, `background_opacity = 1.0`).
+3. Confirm the target process ID, window handle, and active UI state before capturing; crop cleanly to Fano's window bounds.
+4. Visually inspect every image for clipping, readability, background bleed-through, accurate labels, and unintended information before committing.
+
+## Current screenshots
+
+| File | Feature demonstrated | Notes |
 | --- | --- | --- |
-| Terminal appearance | Ordinary executable, one PowerShell tab, print `Fano alpha` and Unicode `café λ` | Actual text, chrome and backdrop |
-| Tabs and panes | Ctrl+Shift+T, Ctrl+Shift+E, Ctrl+Shift+O | Two named tabs and split topology |
-| History/comparison | Source trusted hook with both text opt-ins; run `Write-Output 'one'` then `Write-Output 'two'`; Ctrl+Shift+H, mark A then compare D with Ctrl+Alt+Shift | Retained synthetic records and bounded diff |
-| Action palette | Ctrl+Alt+Shift+F, type `capture` | Actual registered actions and bindings |
-| Protocol inspector | Ctrl+Alt+Shift+U, run a synthetic command in another pane | Metadata observation, no private payload |
-| Workspace | Save and explicitly reopen a synthetic split workspace | Fresh shells with restored layout |
-| Replay | Explicitly record synthetic `hello` output, stop/save, open `--view-capture` | Paused read-only viewer and seek controls |
-| Optional graphics | Experimental config, approved backend, synthetic RGB/RGBA PNG from the graphics harness | Real inline placement and accompanying text |
+| `docs/screenshots/terminal.png` | Main terminal | Version output, directory listing, ripgrep search, ANSI colors and Unicode (ordinary `fano.exe`) |
+| `docs/screenshots/workspace.png` | Tabs and split panes | Named tabs (`dev`, `checks`) and three populated split panes |
+| `docs/screenshots/comparison.png` | Command output comparison | Bounded diff between two retained outputs using opt-in shell integration |
+| `docs/screenshots/diagnostics.png` | Protocol inspector | Observed OSC, C0 and CSI sequence metadata (`Ctrl+Alt+Shift+U`) |
+| `docs/screenshots/palette.png` | Action palette | Registered actions and effective keybindings (`Ctrl+Alt+Shift+F`) |
+| `docs/screenshots/replay.png` | Isolated capture replay | Paused read-only `--view-capture` playback of a synthetic `.fanocap` recording |
 
-A short optional demonstration can show opening the palette, creating a split, restoring a workspace and pausing replay. Do not present hidden backbuffer readbacks as desktop-compositor or physical acceptance evidence. The release candidate does not depend on a decorative gallery.
+Experimental inline graphics are excluded from the ordinary alpha screenshots because the `fano-gfx.exe` release package is not yet published.

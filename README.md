@@ -2,7 +2,9 @@
 
 Fano is a native Windows terminal emulator written in Zig, with `libghostty-vt` for terminal state and a small C++ bridge to Direct3D 11, DirectWrite and DirectComposition. Shell processes run through Windows ConPTY.
 
-The first release candidate is **v0.1.0-alpha**. It is experimental; final owner acceptance and publication are separate steps.
+The current release is **v0.1.0-alpha**, published as an experimental pre-release on GitHub Releases.
+
+![Fano main terminal showing version output, directory listing, ripgrep search results, ANSI colors and Unicode](docs/screenshots/terminal.png)
 
 ## Features
 
@@ -22,16 +24,14 @@ The first release candidate is **v0.1.0-alpha**. It is experimental; final owner
 
 ## Installation
 
-When published, use the repository's Releases page. Choose `fano-v0.1.0-alpha-windows-x64.zip`, verify its published SHA-256 and extract it. Keep the files together; run `fano.exe --version`, then `fano.exe --profile pwsh` (or `--profile cmd`).
+Download `fano-v0.1.0-alpha-windows-x64.zip` from the repository's Releases page, verify its published SHA-256 against `SHA256SUMS.txt` and extract the archive. Keep the files together; run `fano.exe --version`, then `fano.exe --profile pwsh` (or `--profile cmd`).
 
-Two builds are available:
+| Executable | Availability | Description |
+| --- | --- | --- |
+| `fano.exe` | Published in `v0.1.0-alpha` | Standard terminal with inline graphics disabled |
+| `fano-gfx.exe` | Not yet published as a release download | Experimental build with optional inline graphics (source build only for now) |
 
-| Executable | Description |
-| --- | --- |
-| `fano.exe` | Standard terminal with inline graphics disabled |
-| `fano-gfx.exe` | Experimental build with optional inline graphics |
-
-Kitty graphics require a compatible preview ConPTY backend, which is not bundled with Fano. See the [compatibility documentation](docs/public/COMPATIBILITY.md) for current graphics support and limitations.
+Kitty graphics require a compatible preview ConPTY backend, which is not bundled with Fano. See [Compatibility](docs/public/COMPATIBILITY.md) and [Graphics setup](docs/public/GRAPHICS.md) for current graphics support and limitations.
 
 ## Configuration
 
@@ -77,12 +77,21 @@ Windows 11 x64 is the current target; local evidence is from build 26300.10251. 
 
 ## Screenshots
 
-- [Main terminal](docs/screenshots/terminal.png)
-- [Workspace with tabs and panes](docs/screenshots/workspace.png)
-- [Command history and output comparison](docs/screenshots/comparison.png)
-- [Protocol inspector](docs/screenshots/diagnostics.png)
-- [Capture replay](docs/screenshots/replay.png)
-- [Action palette](docs/screenshots/palette.png)
+All screenshots were captured directly from the published `v0.1.0-alpha` ordinary executable (`fano.exe`, inline graphics disabled) using an opaque theme and a neutral synthetic project.
+
+| Tabs and split panes | Action palette |
+| --- | --- |
+| ![Fano workspace with named tabs and three populated split panes](docs/screenshots/workspace.png)<br>Named tabs (`dev`, `checks`) and a three-pane split layout running PowerShell sessions. | ![Fano action palette showing registered actions and effective shortcuts](docs/screenshots/palette.png)<br>Registered actions and effective keybindings (`Ctrl+Alt+Shift+F`). |
+
+| Command output comparison | Protocol inspector |
+| --- | --- |
+| ![Fano command output comparison overlay showing added and removed lines between two retained command outputs](docs/screenshots/comparison.png)<br>Bounded diff between two retained command outputs from opt-in shell integration. | ![Fano protocol inspector displaying observed OSC, C0 and CSI events](docs/screenshots/diagnostics.png)<br>Live sequence metadata captured in the per-session inspector (`Ctrl+Alt+Shift+U`). |
+
+### Isolated capture replay
+
+![Fano read-only capture replay viewer showing a synthetic recorded session](docs/screenshots/replay.png)
+
+Read-only playback of a synthetic `.fanocap` recording via `fano.exe --view-capture`, with no live shell or PTY attached.
 
 ## Licence
 
