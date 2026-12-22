@@ -1984,6 +1984,197 @@ test "ConPTY verified preview/inbox load cleanly and ByteRingQueue pushBlocking 
 extern "c" fn ce_dw_test_fixture(ctx: *term.bridge.CeGfxCtx, path: [*:0]const u16, font_id: *u32) i32;
 extern "c" fn ce_dw_test_trace(ctx: *term.bridge.CeGfxCtx, enabled: u8) void;
 extern "c" fn ce_dw_test_system_coverage(ctx: *term.bridge.CeGfxCtx, metrics: *const term.bridge.CeCellMetrics, text: [*]const u16, len: u32) i32;
+extern "c" fn ce_dw_test_controlled_fallback(
+    ctx: *term.bridge.CeGfxCtx,
+    arabic_font_path: [*:0]const u16,
+    mode: u32,
+    text: [*]const u16,
+    text_len: u32,
+    cols: [*]const u16,
+    widths: [*]const u8,
+    out_primary_id: *u32,
+    out_coverage: *i32,
+    out_glyphs: [*]term.bridge.CeShapedGlyph,
+    max_glyphs: u32,
+    out_count: *u32,
+) i32;
+
+test "DirectWrite font-face identity and controlled fallback regression suite" {
+    const allocator = std.testing.allocator;
+    const w32 = term.win32;
+    const hinst = w32.GetModuleHandleW(null);
+    const cls = std.unicode.utf8ToUtf16LeStringLiteral("STATIC");
+    const hwnd = w32.CreateWindowExW(0, cls, cls, 0, 0, 0, 64, 64, null, null, hinst, null) orelse return error.SkipZigTest;
+    defer _ = w32.DestroyWindow(hwnd);
+
+    var rend = try term.renderer.Renderer.init(allocator);
+    defer rend.deinit();
+    var cfg = term.schema.Config.initDefault();
+    try rend.initGfx(hwnd, 640, 240, 96, &cfg);
+
+    const font_path = try std.unicode.utf8ToUtf16LeAllocZ(allocator, @import("shaping_options").font_path);
+    defer allocator.free(font_path);
+
+    const arabic = std.unicode.utf8ToUtf16LeStringLiteral("مرحبا");
+    const arabic_cols = [_]u16{ 0, 1, 2, 3, 4 };
+    const arabic_widths = [_]u8{ 1, 1, 1, 1, 1 };
+    const joined_gids = [_]u16{ 79, 31, 27, 16, 317, 9 };
+
+    // Modes 0 (same-length long-prefix key), 1 (226 vs 214 byte long-prefix key),
+    // and 2 (identical short key under two distinct IDWriteFontFileLoader instances).
+    for ([_]u32{ 0, 1, 2 }) |mode| {
+        var primary_id: u32 = 0;
+        var coverage: i32 = -1;
+        var glyphs: [32]term.bridge.CeShapedGlyph = undefined;
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), ce_dw_test_controlled_fallback(
+            rend.gfx.?,
+            font_path,
+            mode,
+            arabic,
+            arabic.len,
+            &arabic_cols,
+            &arabic_widths,
+            &primary_id,
+            &coverage,
+            &glyphs,
+            glyphs.len,
+            &count,
+        ));
+        try std.testing.expectEqual(@as(i32, 0), coverage);
+        try std.testing.expectEqual(joined_gids.len, count);
+        for (glyphs[0..count], joined_gids) |g, expected| {
+            try std.testing.expect(g.font_id != primary_id);
+            try std.testing.expect(g.glyph_id != 0);
+            try std.testing.expectEqual(expected, g.glyph_id);
+        }
+    }
+
+    // Mode 0 with mixed-direction text spanning primary (Latin) and fallback (Arabic) font boundaries.
+    const mixed_ar = std.unicode.utf8ToUtf16LeStringLiteral("A مرحبا b");
+    const mixed_cols = [_]u16{ 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+    const mixed_widths = [_]u8{ 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    {
+        var primary_id: u32 = 0;
+        var coverage: i32 = -1;
+        var glyphs: [32]term.bridge.CeShapedGlyph = undefined;
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), ce_dw_test_controlled_fallback(
+            rend.gfx.?,
+            font_path,
+            0,
+            mixed_ar,
+            mixed_ar.len,
+            &mixed_cols,
+            &mixed_widths,
+            &primary_id,
+            &coverage,
+            &glyphs,
+            glyphs.len,
+            &count,
+        ));
+        try std.testing.expectEqual(@as(i32, 0), coverage);
+        var covered: [9]bool = @splat(false);
+        var ar_gids: [16]u16 = undefined;
+        var ar_n: usize = 0;
+        var saw_primary_a = false;
+        var saw_primary_b = false;
+        for (glyphs[0..count]) |g| {
+            try std.testing.expect(g.glyph_id != 0);
+            const end = @min(covered.len, @as(usize, g.cluster_col) + g.cluster_col_span);
+            for (@min(covered.len, g.cluster_col)..end) |col| covered[col] = true;
+            if (g.cluster_col == 0) {
+                try std.testing.expectEqual(primary_id, g.font_id);
+                saw_primary_a = true;
+            } else if (g.cluster_col == 8) {
+                try std.testing.expectEqual(primary_id, g.font_id);
+                saw_primary_b = true;
+            } else if (g.cluster_col >= 2 and g.cluster_col <= 6 and ar_n < ar_gids.len) {
+                try std.testing.expect(g.font_id != primary_id);
+                ar_gids[ar_n] = g.glyph_id;
+                ar_n += 1;
+            }
+        }
+        try std.testing.expect(saw_primary_a and saw_primary_b);
+        for (covered) |c_ok| try std.testing.expect(c_ok);
+        try std.testing.expectEqualSlices(u16, &joined_gids, ar_gids[0..ar_n]);
+    }
+
+    // Mode 3: real MapCharacters against a fallback font without Arabic coverage returns S_OK with font == null.
+    // Coverage probe must distinguish missing font coverage (1 = S_FALSE) from API/font defects (< 0).
+    {
+        var primary_id: u32 = 0;
+        var coverage: i32 = 0;
+        var glyphs: [32]term.bridge.CeShapedGlyph = undefined;
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), ce_dw_test_controlled_fallback(
+            rend.gfx.?,
+            font_path,
+            3,
+            arabic,
+            arabic.len,
+            &arabic_cols,
+            &arabic_widths,
+            &primary_id,
+            &coverage,
+            &glyphs,
+            glyphs.len,
+            &count,
+        ));
+        try std.testing.expectEqual(@as(i32, 1), coverage);
+        try std.testing.expect(count > 0);
+        for (glyphs[0..count]) |g| try std.testing.expectEqual(@as(u16, 0), g.glyph_id);
+    }
+
+    // Mode 5: MapCharacters succeeds (S_OK, font != null) with a font that lacks Arabic coverage.
+    // Coverage probe must fail (< 0), never falsely report S_OK (0) or missing installed font (1).
+    {
+        var primary_id: u32 = 0;
+        var coverage: i32 = 0;
+        var glyphs: [32]term.bridge.CeShapedGlyph = undefined;
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), ce_dw_test_controlled_fallback(
+            rend.gfx.?,
+            font_path,
+            5,
+            arabic,
+            arabic.len,
+            &arabic_cols,
+            &arabic_widths,
+            &primary_id,
+            &coverage,
+            &glyphs,
+            glyphs.len,
+            &count,
+        ));
+        try std.testing.expect(coverage < 0);
+        try std.testing.expect(count > 0);
+        for (glyphs[0..count]) |g| try std.testing.expectEqual(@as(u16, 0), g.glyph_id);
+    }
+
+    // Mode 4: multiple faces from same family, different versions/identities, variable axes, and simulations.
+    {
+        var primary_id: u32 = 0;
+        var coverage: i32 = -1;
+        var glyphs: [4]term.bridge.CeShapedGlyph = undefined;
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), ce_dw_test_controlled_fallback(
+            rend.gfx.?,
+            font_path,
+            4,
+            arabic,
+            arabic.len,
+            &arabic_cols,
+            &arabic_widths,
+            &primary_id,
+            &coverage,
+            &glyphs,
+            glyphs.len,
+            &count,
+        ));
+        try std.testing.expectEqual(@as(i32, 0), coverage);
+    }
+}
 
 test "DirectWrite shaping probe: Spanish, combining marks, Arabic, CJK, and emoji surrogates" {
     const allocator = std.testing.allocator;

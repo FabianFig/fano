@@ -48,12 +48,52 @@ struct ComPtr {
     explicit operator bool() const { return p != nullptr; }
 };
 
+struct FontFileKey {
+    IUnknown *loader_id = nullptr; // owning canonical IUnknown
+    uint8_t *bytes = nullptr;
+    uint32_t len = 0;
+};
+
 struct FontFaceEntry {
     IDWriteFontFace *face = nullptr;
+    IUnknown *face_id = nullptr; // owning canonical IUnknown
     uint32_t face_index = 0;
-    uint32_t key_len = 0;
-    uint8_t key_bytes[64] = {};
+    DWRITE_FONT_SIMULATIONS simulations = DWRITE_FONT_SIMULATIONS_NONE;
+    bool key_valid = false;
+    FontFileKey *files = nullptr;
+    uint32_t file_count = 0;
+    DWRITE_FONT_AXIS_VALUE *axes = nullptr;
+    uint32_t axis_count = 0;
     wchar_t name_utf16[64] = {};
+
+    FontFaceEntry() = default;
+    ~FontFaceEntry() { reset_key(); }
+    FontFaceEntry(const FontFaceEntry &) = delete;
+    FontFaceEntry &operator=(const FontFaceEntry &) = delete;
+
+    void clear_key_data() {
+        key_valid = false;
+        if (files) {
+            for (uint32_t i = 0; i < file_count; ++i) {
+                if (files[i].loader_id) files[i].loader_id->Release();
+                free(files[i].bytes);
+            }
+            free(files);
+            files = nullptr;
+        }
+        file_count = 0;
+        free(axes);
+        axes = nullptr;
+        axis_count = 0;
+    }
+
+    void reset_key() {
+        clear_key_data();
+        if (face_id) {
+            face_id->Release();
+            face_id = nullptr;
+        }
+    }
 };
 
 struct CeGfxCtx {
@@ -232,26 +272,113 @@ static HRESULT create_rtv(CeGfxCtx *ctx) {
     return ctx->d3d_device->CreateRenderTargetView(back.get(), nullptr, ctx->rtv.put());
 }
 
-static uint32_t register_font_face(CeGfxCtx *ctx, IDWriteFontFace *face, const wchar_t *opt_name) {
-    if (!face) return 0;
-    UINT32 file_count = 1;
-    ComPtr<IDWriteFontFile> file;
-    const void *ref_key = nullptr;
-    UINT32 ref_size = 0;
-    uint32_t face_idx = face->GetIndex();
-    if (SUCCEEDED(face->GetFiles(&file_count, file.put())) && file_count >= 1 && file) {
-        if (FAILED(file->GetReferenceKey(&ref_key, &ref_size))) {
-            ref_key = nullptr;
-            ref_size = 0;
+static IUnknown *canonical_unknown(IUnknown *obj) {
+    if (!obj) return nullptr;
+    IUnknown *unk = nullptr;
+    if (FAILED(obj->QueryInterface(__uuidof(IUnknown), reinterpret_cast<void **>(&unk)))) return nullptr;
+    return unk;
+}
+
+static void extract_font_face_key(IDWriteFontFace *face, FontFaceEntry *out) {
+    out->face_id = canonical_unknown(face);
+    out->face_index = face->GetIndex();
+    out->simulations = face->GetSimulations();
+
+    // DirectWrite reference keys are variable-length and unique only within
+    // their IDWriteFontFileLoader. Never truncate them or drop loader scope.
+    UINT32 file_count = 0;
+    HRESULT hr = face->GetFiles(&file_count, nullptr);
+    if ((SUCCEEDED(hr) || hr == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)) &&
+        file_count > 0 && file_count <= 16) {
+        IDWriteFontFile **raw_files = (IDWriteFontFile **)calloc(file_count, sizeof(IDWriteFontFile *));
+        FontFileKey *keys = (FontFileKey *)calloc(file_count, sizeof(FontFileKey));
+        if (raw_files && keys) {
+            bool ok = SUCCEEDED(face->GetFiles(&file_count, raw_files));
+            for (UINT32 i = 0; ok && i < file_count; ++i) {
+                if (!raw_files[i]) { ok = false; break; }
+                ComPtr<IDWriteFontFileLoader> loader;
+                const void *ref_key = nullptr;
+                UINT32 ref_size = 0;
+                if (FAILED(raw_files[i]->GetLoader(loader.put())) || !loader ||
+                    FAILED(raw_files[i]->GetReferenceKey(&ref_key, &ref_size)) ||
+                    (ref_size > 0 && !ref_key)) {
+                    ok = false;
+                    break;
+                }
+                keys[i].loader_id = canonical_unknown(loader.get());
+                if (!keys[i].loader_id) { ok = false; break; }
+                if (ref_size > 0) {
+                    keys[i].bytes = (uint8_t *)malloc(ref_size);
+                    if (!keys[i].bytes) { ok = false; break; }
+                    memcpy(keys[i].bytes, ref_key, ref_size);
+                    keys[i].len = ref_size;
+                }
+            }
+            for (UINT32 i = 0; i < file_count; ++i) {
+                if (raw_files[i]) raw_files[i]->Release();
+            }
+            free(raw_files);
+            if (ok) {
+                out->files = keys;
+                out->file_count = file_count;
+                out->key_valid = true;
+            } else {
+                for (UINT32 i = 0; i < file_count; ++i) {
+                    if (keys[i].loader_id) keys[i].loader_id->Release();
+                    free(keys[i].bytes);
+                }
+                free(keys);
+            }
+        } else {
+            free(raw_files);
+            free(keys);
         }
     }
-    uint32_t clamp_len = (ref_size > 64) ? 64 : ref_size;
+
+    if (out->key_valid) {
+        ComPtr<IDWriteFontFace5> f5;
+        if (SUCCEEDED(face->QueryInterface(__uuidof(IDWriteFontFace5), reinterpret_cast<void **>(f5.put()))) &&
+            f5 && f5->HasVariations()) {
+            UINT32 ac = f5->GetFontAxisValueCount();
+            if (ac > 0 && ac <= 64) {
+                DWRITE_FONT_AXIS_VALUE *ax = (DWRITE_FONT_AXIS_VALUE *)malloc(ac * sizeof(DWRITE_FONT_AXIS_VALUE));
+                if (ax && SUCCEEDED(f5->GetFontAxisValues(ax, ac))) {
+                    out->axes = ax;
+                    out->axis_count = ac;
+                } else {
+                    free(ax);
+                    out->clear_key_data();
+                }
+            } else if (ac > 64) {
+                out->clear_key_data();
+            }
+        }
+    }
+}
+
+static bool font_face_entries_match(const FontFaceEntry &a, const FontFaceEntry &b) {
+    if (a.face_id && b.face_id && a.face_id == b.face_id) return true;
+    if (!a.key_valid || !b.key_valid) return false;
+    if (a.face_index != b.face_index || a.simulations != b.simulations) return false;
+    if (a.file_count != b.file_count || a.axis_count != b.axis_count) return false;
+    for (uint32_t i = 0; i < a.file_count; ++i) {
+        if (a.files[i].loader_id != b.files[i].loader_id) return false;
+        if (a.files[i].len != b.files[i].len) return false;
+        if (a.files[i].len > 0 && memcmp(a.files[i].bytes, b.files[i].bytes, a.files[i].len) != 0) return false;
+    }
+    for (uint32_t i = 0; i < a.axis_count; ++i) {
+        if (a.axes[i].axisTag != b.axes[i].axisTag || a.axes[i].value != b.axes[i].value) return false;
+    }
+    return true;
+}
+
+static uint32_t register_font_face(CeGfxCtx *ctx, IDWriteFontFace *face, const wchar_t *opt_name) {
+    if (!face) return 0;
+    FontFaceEntry key;
+    extract_font_face_key(face, &key);
 
     for (uint32_t i = 0; i < ctx->font_count; ++i) {
-        FontFaceEntry &e = ctx->fonts[i];
-        if (e.face == face) return i;
-        if (e.face_index == face_idx && clamp_len > 0 && e.key_len == clamp_len &&
-            memcmp(e.key_bytes, ref_key, clamp_len) == 0) {
+        if (font_face_entries_match(ctx->fonts[i], key)) {
             return i;
         }
     }
@@ -263,11 +390,20 @@ static uint32_t register_font_face(CeGfxCtx *ctx, IDWriteFontFace *face, const w
     FontFaceEntry &e = ctx->fonts[id];
     face->AddRef();
     e.face = face;
-    e.face_index = face_idx;
-    e.key_len = clamp_len;
-    if (clamp_len > 0 && ref_key) {
-        memcpy(e.key_bytes, ref_key, clamp_len);
-    }
+    e.face_id = key.face_id;
+    e.face_index = key.face_index;
+    e.simulations = key.simulations;
+    e.key_valid = key.key_valid;
+    e.files = key.files;
+    e.file_count = key.file_count;
+    e.axes = key.axes;
+    e.axis_count = key.axis_count;
+    key.face_id = nullptr;
+    key.key_valid = false;
+    key.files = nullptr;
+    key.file_count = 0;
+    key.axes = nullptr;
+    key.axis_count = 0;
     if (opt_name) {
         wcsncpy(e.name_utf16, opt_name, 63);
         e.name_utf16[63] = 0;
@@ -579,6 +715,7 @@ void ce_gfx_destroy(CeGfxCtx *ctx) {
             ctx->fonts[i].face->Release();
             ctx->fonts[i].face = nullptr;
         }
+        ctx->fonts[i].reset_key();
     }
     ctx->font_count = 0;
     if (ctx->waitable_handle) {
