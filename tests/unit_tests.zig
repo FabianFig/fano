@@ -1981,6 +1981,201 @@ test "ConPTY verified preview/inbox load cleanly and ByteRingQueue pushBlocking 
     try std.testing.expectEqual(total_bytes, ctx.count);
 }
 
+extern "c" fn ce_dw_test_fixture(ctx: *term.bridge.CeGfxCtx, path: [*:0]const u16, font_id: *u32) i32;
+extern "c" fn ce_dw_test_trace(ctx: *term.bridge.CeGfxCtx, enabled: u8) void;
+extern "c" fn ce_dw_test_system_coverage(ctx: *term.bridge.CeGfxCtx, metrics: *const term.bridge.CeCellMetrics, text: [*]const u16, len: u32) i32;
+extern "c" fn ce_dw_test_controlled_fallback(
+    ctx: *term.bridge.CeGfxCtx,
+    arabic_font_path: [*:0]const u16,
+    mode: u32,
+    text: [*]const u16,
+    text_len: u32,
+    cols: [*]const u16,
+    widths: [*]const u8,
+    out_primary_id: *u32,
+    out_coverage: *i32,
+    out_glyphs: [*]term.bridge.CeShapedGlyph,
+    max_glyphs: u32,
+    out_count: *u32,
+) i32;
+
+test "DirectWrite font-face identity and controlled fallback regression suite" {
+    const allocator = std.testing.allocator;
+    const w32 = term.win32;
+    const hinst = w32.GetModuleHandleW(null);
+    const cls = std.unicode.utf8ToUtf16LeStringLiteral("STATIC");
+    const hwnd = w32.CreateWindowExW(0, cls, cls, 0, 0, 0, 64, 64, null, null, hinst, null) orelse return error.SkipZigTest;
+    defer _ = w32.DestroyWindow(hwnd);
+
+    var rend = try term.renderer.Renderer.init(allocator);
+    defer rend.deinit();
+    var cfg = term.schema.Config.initDefault();
+    try rend.initGfx(hwnd, 640, 240, 96, &cfg);
+
+    const font_path = try std.unicode.utf8ToUtf16LeAllocZ(allocator, @import("shaping_options").font_path);
+    defer allocator.free(font_path);
+
+    const arabic = std.unicode.utf8ToUtf16LeStringLiteral("مرحبا");
+    const arabic_cols = [_]u16{ 0, 1, 2, 3, 4 };
+    const arabic_widths = [_]u8{ 1, 1, 1, 1, 1 };
+    const joined_gids = [_]u16{ 79, 31, 27, 16, 317, 9 };
+
+    // Modes 0 (same-length long-prefix key), 1 (226 vs 214 byte long-prefix key),
+    // and 2 (identical short key under two distinct IDWriteFontFileLoader instances).
+    for ([_]u32{ 0, 1, 2 }) |mode| {
+        var primary_id: u32 = 0;
+        var coverage: i32 = -1;
+        var glyphs: [32]term.bridge.CeShapedGlyph = undefined;
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), ce_dw_test_controlled_fallback(
+            rend.gfx.?,
+            font_path,
+            mode,
+            arabic,
+            arabic.len,
+            &arabic_cols,
+            &arabic_widths,
+            &primary_id,
+            &coverage,
+            &glyphs,
+            glyphs.len,
+            &count,
+        ));
+        try std.testing.expectEqual(@as(i32, 0), coverage);
+        try std.testing.expectEqual(joined_gids.len, count);
+        for (glyphs[0..count], joined_gids) |g, expected| {
+            try std.testing.expect(g.font_id != primary_id);
+            try std.testing.expect(g.glyph_id != 0);
+            try std.testing.expectEqual(expected, g.glyph_id);
+        }
+    }
+
+    // Mode 0 with mixed-direction text spanning primary (Latin) and fallback (Arabic) font boundaries.
+    const mixed_ar = std.unicode.utf8ToUtf16LeStringLiteral("A مرحبا b");
+    const mixed_cols = [_]u16{ 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+    const mixed_widths = [_]u8{ 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    {
+        var primary_id: u32 = 0;
+        var coverage: i32 = -1;
+        var glyphs: [32]term.bridge.CeShapedGlyph = undefined;
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), ce_dw_test_controlled_fallback(
+            rend.gfx.?,
+            font_path,
+            0,
+            mixed_ar,
+            mixed_ar.len,
+            &mixed_cols,
+            &mixed_widths,
+            &primary_id,
+            &coverage,
+            &glyphs,
+            glyphs.len,
+            &count,
+        ));
+        try std.testing.expectEqual(@as(i32, 0), coverage);
+        var covered: [9]bool = @splat(false);
+        var ar_gids: [16]u16 = undefined;
+        var ar_n: usize = 0;
+        var saw_primary_a = false;
+        var saw_primary_b = false;
+        for (glyphs[0..count]) |g| {
+            try std.testing.expect(g.glyph_id != 0);
+            const end = @min(covered.len, @as(usize, g.cluster_col) + g.cluster_col_span);
+            for (@min(covered.len, g.cluster_col)..end) |col| covered[col] = true;
+            if (g.cluster_col == 0) {
+                try std.testing.expectEqual(primary_id, g.font_id);
+                saw_primary_a = true;
+            } else if (g.cluster_col == 8) {
+                try std.testing.expectEqual(primary_id, g.font_id);
+                saw_primary_b = true;
+            } else if (g.cluster_col >= 2 and g.cluster_col <= 6 and ar_n < ar_gids.len) {
+                try std.testing.expect(g.font_id != primary_id);
+                ar_gids[ar_n] = g.glyph_id;
+                ar_n += 1;
+            }
+        }
+        try std.testing.expect(saw_primary_a and saw_primary_b);
+        for (covered) |c_ok| try std.testing.expect(c_ok);
+        try std.testing.expectEqualSlices(u16, &joined_gids, ar_gids[0..ar_n]);
+    }
+
+    // Mode 3: real MapCharacters against a fallback font without Arabic coverage returns S_OK with font == null.
+    // Coverage probe must distinguish missing font coverage (1 = S_FALSE) from API/font defects (< 0).
+    {
+        var primary_id: u32 = 0;
+        var coverage: i32 = 0;
+        var glyphs: [32]term.bridge.CeShapedGlyph = undefined;
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), ce_dw_test_controlled_fallback(
+            rend.gfx.?,
+            font_path,
+            3,
+            arabic,
+            arabic.len,
+            &arabic_cols,
+            &arabic_widths,
+            &primary_id,
+            &coverage,
+            &glyphs,
+            glyphs.len,
+            &count,
+        ));
+        try std.testing.expectEqual(@as(i32, 1), coverage);
+        try std.testing.expect(count > 0);
+        for (glyphs[0..count]) |g| try std.testing.expectEqual(@as(u16, 0), g.glyph_id);
+    }
+
+    // Mode 5: MapCharacters succeeds (S_OK, font != null) with a font that lacks Arabic coverage.
+    // Coverage probe must fail (< 0), never falsely report S_OK (0) or missing installed font (1).
+    {
+        var primary_id: u32 = 0;
+        var coverage: i32 = 0;
+        var glyphs: [32]term.bridge.CeShapedGlyph = undefined;
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), ce_dw_test_controlled_fallback(
+            rend.gfx.?,
+            font_path,
+            5,
+            arabic,
+            arabic.len,
+            &arabic_cols,
+            &arabic_widths,
+            &primary_id,
+            &coverage,
+            &glyphs,
+            glyphs.len,
+            &count,
+        ));
+        try std.testing.expect(coverage < 0);
+        try std.testing.expect(count > 0);
+        for (glyphs[0..count]) |g| try std.testing.expectEqual(@as(u16, 0), g.glyph_id);
+    }
+
+    // Mode 4: multiple faces from same family, different versions/identities, variable axes, and simulations.
+    {
+        var primary_id: u32 = 0;
+        var coverage: i32 = -1;
+        var glyphs: [4]term.bridge.CeShapedGlyph = undefined;
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), ce_dw_test_controlled_fallback(
+            rend.gfx.?,
+            font_path,
+            4,
+            arabic,
+            arabic.len,
+            &arabic_cols,
+            &arabic_widths,
+            &primary_id,
+            &coverage,
+            &glyphs,
+            glyphs.len,
+            &count,
+        ));
+        try std.testing.expectEqual(@as(i32, 0), coverage);
+    }
+}
+
 test "DirectWrite shaping probe: Spanish, combining marks, Arabic, CJK, and emoji surrogates" {
     const allocator = std.testing.allocator;
     const w32 = term.win32;
@@ -1994,6 +2189,167 @@ test "DirectWrite shaping probe: Spanish, combining marks, Arabic, CJK, and emoj
     var cfg = term.schema.Config.initDefault();
     try rend.initGfx(hwnd, 640, 240, 96, &cfg);
 
+    // Diagnose the installed system fallback independently of deterministic shaping.
+    const arabic = std.unicode.utf8ToUtf16LeStringLiteral("مرحبا");
+    var system_glyphs: [32]term.bridge.CeShapedGlyph = undefined;
+    var system_count: u32 = 0;
+    ce_dw_test_trace(rend.gfx.?, 1);
+    defer ce_dw_test_trace(rend.gfx.?, 0);
+    try std.testing.expectEqual(@as(i32, 0), term.bridge.ce_dw_shape_run(
+        rend.gfx.?,
+        arabic,
+        arabic.len,
+        &.{ 0, 1, 2, 3, 4 },
+        &.{ 1, 1, 1, 1, 1 },
+        0,
+        0,
+        1,
+        &rend.metrics,
+        &system_glyphs,
+        system_glyphs.len,
+        &system_count,
+    ));
+    ce_dw_test_trace(rend.gfx.?, 1);
+    for (system_glyphs[0..system_count]) |g| std.debug.print("system Arabic: face={d} gid={d} col={d} span={d}\n", .{ g.font_id, g.glyph_id, g.cluster_col, g.cluster_col_span });
+    const coverage = ce_dw_test_system_coverage(rend.gfx.?, &rend.metrics, arabic, arabic.len);
+    try std.testing.expect(coverage >= 0);
+    std.debug.print("system Arabic nominal coverage={d} (0=available, 1=missing installed font)\n", .{coverage});
+    if (coverage == 0) {
+        try std.testing.expect(system_count > 0);
+        var covered_cols: [5]bool = @splat(false);
+        for (system_glyphs[0..system_count]) |g| {
+            try std.testing.expect(g.glyph_id != 0);
+            const end = @min(covered_cols.len, @as(usize, g.cluster_col) + g.cluster_col_span);
+            for (@min(covered_cols.len, g.cluster_col)..end) |col| covered_cols[col] = true;
+        }
+        for (covered_cols) |covered| try std.testing.expect(covered);
+    }
+
+    const font_path = try std.unicode.utf8ToUtf16LeAllocZ(allocator, @import("shaping_options").font_path);
+    defer allocator.free(font_path);
+    var fixture_id: u32 = undefined;
+    try std.testing.expectEqual(@as(i32, 0), ce_dw_test_fixture(rend.gfx.?, font_path, &fixture_id));
+    rend.metrics.primary_font_id = fixture_id;
+    try std.testing.expectEqual(@as(i32, 0), term.bridge.ce_dw_shape_run(
+        rend.gfx.?,
+        arabic,
+        arabic.len,
+        &.{ 0, 1, 2, 3, 4 },
+        &.{ 1, 1, 1, 1, 1 },
+        0,
+        0,
+        1,
+        &rend.metrics,
+        &system_glyphs,
+        system_glyphs.len,
+        &system_count,
+    ));
+    for (system_glyphs[0..system_count]) |g| try std.testing.expectEqual(fixture_id, g.font_id);
+
+    // A joined word must differ from independently shaped isolated letters.
+    // These pinned-font glyphs include contextual forms and a decomposed beh.
+    const joined_gids = [_]u16{ 79, 31, 27, 16, 317, 9 };
+    try std.testing.expectEqual(joined_gids.len, system_count);
+    for (system_glyphs[0..system_count], joined_gids) |g, expected| try std.testing.expectEqual(expected, g.glyph_id);
+    var isolated: [5]u16 = undefined;
+    for (0..5) |i| {
+        var count: u32 = 0;
+        try std.testing.expectEqual(@as(i32, 0), term.bridge.ce_dw_shape_run(
+            rend.gfx.?,
+            arabic[i..].ptr,
+            1,
+            &.{0},
+            &.{1},
+            0,
+            0,
+            1,
+            &rend.metrics,
+            &system_glyphs,
+            system_glyphs.len,
+            &count,
+        ));
+        try std.testing.expect(count > 0);
+        isolated[i] = system_glyphs[0].glyph_id;
+    }
+    try std.testing.expect(isolated[0] != joined_gids[0]);
+    try std.testing.expect(isolated[2] != joined_gids[2]);
+
+    // A bidi override must survive font segmentation at invisible controls.
+    // Parentheses mirror under RLO; the following LTR 'b' must stay unchanged.
+    const reference = std.unicode.utf8ToUtf16LeStringLiteral(") ( b");
+    var reference_glyphs: [16]term.bridge.CeShapedGlyph = undefined;
+    var reference_count: u32 = 0;
+    try std.testing.expectEqual(@as(i32, 0), term.bridge.ce_dw_shape_run(
+        rend.gfx.?,
+        reference,
+        reference.len,
+        &.{ 0, 1, 2, 3, 4 },
+        &.{ 1, 1, 1, 1, 1 },
+        0,
+        0,
+        1,
+        &rend.metrics,
+        &reference_glyphs,
+        reference_glyphs.len,
+        &reference_count,
+    ));
+    var reference_ids: [5]u16 = @splat(0);
+    for (reference_glyphs[0..reference_count]) |g| reference_ids[g.cluster_col] = g.glyph_id;
+    const mixed = std.unicode.utf8ToUtf16LeStringLiteral("\u{202e}(a)\u{202c} b");
+    var mixed_glyphs: [32]term.bridge.CeShapedGlyph = undefined;
+    var mixed_count: u32 = 0;
+    try std.testing.expectEqual(@as(i32, 0), term.bridge.ce_dw_shape_run(
+        rend.gfx.?,
+        mixed,
+        mixed.len,
+        &.{ 0, 1, 2, 3, 4, 5, 6 },
+        &.{ 1, 1, 1, 1, 1, 1, 1 },
+        0,
+        0,
+        1,
+        &rend.metrics,
+        &mixed_glyphs,
+        mixed_glyphs.len,
+        &mixed_count,
+    ));
+    var mixed_ids: [7]u16 = @splat(0);
+    for (mixed_glyphs[0..mixed_count]) |g| mixed_ids[g.cluster_col] = g.glyph_id;
+    try std.testing.expect(reference_ids[0] != 0 and reference_ids[2] != 0 and reference_ids[4] != 0);
+    try std.testing.expectEqual(reference_ids[0], mixed_ids[1]);
+    try std.testing.expectEqual(reference_ids[2], mixed_ids[3]);
+    try std.testing.expectEqual(reference_ids[4], mixed_ids[6]);
+
+    // More than 64 bidi runs must not silently fall back to LTR analysis.
+    var alternating: [80 * 4]u16 = undefined;
+    var alternating_cols: [alternating.len]u16 = undefined;
+    const alternating_widths: [alternating.len]u8 = @splat(1);
+    for (0..80) |i| @memcpy(alternating[i * 4 ..][0..4], &[_]u16{ 0x202e, '(', 0x202c, 'b' });
+    for (&alternating_cols, 0..) |*col, i| col.* = @intCast(i);
+    var alternating_glyphs: [512]term.bridge.CeShapedGlyph = undefined;
+    var alternating_count: u32 = 0;
+    ce_dw_test_trace(rend.gfx.?, 0);
+    try std.testing.expectEqual(@as(i32, 0), term.bridge.ce_dw_shape_run(
+        rend.gfx.?,
+        &alternating,
+        alternating.len,
+        &alternating_cols,
+        &alternating_widths,
+        0,
+        0,
+        1,
+        &rend.metrics,
+        &alternating_glyphs,
+        alternating_glyphs.len,
+        &alternating_count,
+    ));
+    var alternating_ids: [alternating.len]u16 = @splat(0);
+    for (alternating_glyphs[0..alternating_count]) |g| alternating_ids[g.cluster_col] = g.glyph_id;
+    for (0..80) |i| {
+        try std.testing.expectEqual(reference_ids[0], alternating_ids[i * 4 + 1]);
+        try std.testing.expectEqual(reference_ids[4], alternating_ids[i * 4 + 3]);
+    }
+    ce_dw_test_trace(rend.gfx.?, 1);
+
     const cw: u32 = @intCast(@max(1, rend.metrics.cell_w));
     const ch: u32 = @intCast(@max(1, rend.metrics.cell_h));
     const sess = try term.session.Session.init(allocator, cfg, 80, 10, cw, ch, "cmd");
@@ -2006,19 +2362,27 @@ test "DirectWrite shaping probe: Spanish, combining marks, Arabic, CJK, and emoj
     try rend.syncTerminalRenderState(sess, &cfg, true, 10_000_000);
 
     try std.testing.expect(sess.render_cache.cached_glyphs.items.len > 0);
+    ce_dw_test_trace(rend.gfx.?, 1);
     var saw_row0 = false;
     var saw_row1 = false;
     var saw_row2_wide = false;
+    var saw_arabic_mark_offset = false;
     var row0_nfd_glyphs: usize = 0;
     var row1_ar_cols: [16]u16 = undefined;
     var row1_ar_n: usize = 0;
     var row1_ar_gids: [16]u16 = undefined;
     for (sess.render_cache.cached_glyphs.items) |g| {
         if (g.row == 0) {
+            try std.testing.expect(g.glyph_id != 0);
             saw_row0 = true;
-            if (g.col == 10) row0_nfd_glyphs += 1;
+            if (g.col == 10) {
+                row0_nfd_glyphs += 1;
+                try std.testing.expectEqual(@as(u16, 1565), g.glyph_id); // same as precomposed é
+            }
         }
         if (g.row == 1) {
+            try std.testing.expect(g.glyph_id != 0);
+            if (g.col >= 6 and g.offset_y != 0) saw_arabic_mark_offset = true;
             saw_row1 = true;
             if (g.col < 5 and row1_ar_n < row1_ar_cols.len) {
                 row1_ar_cols[row1_ar_n] = g.col;
@@ -2031,13 +2395,14 @@ test "DirectWrite shaping probe: Spanish, combining marks, Arabic, CJK, and emoj
     try std.testing.expect(saw_row0);
     try std.testing.expect(saw_row1);
     try std.testing.expect(saw_row2_wide);
+    try std.testing.expect(saw_arabic_mark_offset);
     // NFD 'e' + U+0301 on col 10 produces at least base or precomposed glyph cleanly with non-zero gid
-    try std.testing.expect(row0_nfd_glyphs >= 1);
-    // Arabic word 'مرحبا' (5 codepoints on cols 0..4) produces 5 shaped glyphs on cols 0..4
-    try std.testing.expectEqual(@as(usize, 5), row1_ar_n);
+    try std.testing.expectEqual(@as(usize, 1), row0_nfd_glyphs);
+    // Five codepoints need six glyphs in this font; glyph count is font-specific.
+    try std.testing.expectEqual(@as(usize, 6), row1_ar_n);
     for (row1_ar_gids[0..row1_ar_n]) |gid| try std.testing.expect(gid != 0);
-    // Check whether Arabic glyphs map to unique cols 0..4 and inspect ordering
-    try std.testing.expectEqualSlices(u16, &.{ 0, 1, 2, 3, 4 }, row1_ar_cols[0..5]);
+    try std.testing.expectEqualSlices(u16, &joined_gids, row1_ar_gids[0..row1_ar_n]);
+    try std.testing.expectEqualSlices(u16, &.{ 0, 1, 2, 3, 3, 4 }, row1_ar_cols[0..row1_ar_n]);
 }
 
 test "Keybindings: parsing, conflict errors, active inspector, and AltGr safety" {

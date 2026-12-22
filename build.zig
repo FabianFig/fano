@@ -270,7 +270,7 @@ pub fn build(b: *std.Build) void {
     test_mod.addIncludePath(b.path("vendor/tomlc17"));
     test_mod.addCSourceFile(.{
         .file = b.path("src/render/gfx_bridge.cpp"),
-        .flags = &.{ "-O2", "-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra" },
+        .flags = &.{ "-O2", "-std=c++17", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra", "-DTERMINAL_SHAPING_TESTS=1" },
     });
     test_mod.addCSourceFile(.{
         .file = b.path("vendor/tomlc17/tomlc17.c"),
@@ -283,7 +283,17 @@ pub fn build(b: *std.Build) void {
 
     const unit_tests = b.addTest(.{
         .root_module = test_mod,
+        .filters = if (b.option([]const u8, "test-filter", "Run matching ordinary tests")) |filter| &.{filter} else &.{},
     });
+
+    const shaping_options = b.addOptions();
+    b.dependOnFileContents(b.path("tests/fixtures/fonts/NotoSansArabic.ttf"));
+    const fixture_bytes = std.Io.Dir.cwd().readFileAlloc(b.graph.io, "tests/fixtures/fonts/NotoSansArabic.ttf", b.allocator, .limited(2 * 1024 * 1024)) catch @panic("missing shaping font fixture");
+    var fixture_digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(fixture_bytes, &fixture_digest, .{});
+    if (!std.mem.eql(u8, &std.fmt.bytesToHex(fixture_digest, .lower), "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e")) @panic("shaping font fixture SHA-256 mismatch");
+    shaping_options.addOption([]const u8, "font_path", std.Io.Dir.cwd().realPathFileAlloc(b.graph.io, "tests/fixtures/fonts/NotoSansArabic.ttf", b.allocator) catch @panic("unable to resolve shaping font fixture"));
+    test_mod.addOptions("shaping_options", shaping_options);
 
     const run_unit_tests = b.addRunArtifact(unit_tests);
     run_unit_tests.step.dependOn(&inst_dll.step);
