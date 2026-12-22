@@ -12,6 +12,11 @@
 #include <math.h>
 #include "gfx_bridge.h"
 
+#if TERMINAL_SHAPING_TESTS
+#include <stdio.h>
+static bool shaping_trace = false;
+#endif
+
 #if TERMINAL_GRAPHICS_CANDIDATE
 static thread_local uint32_t test_create_stage = 0;
 static thread_local uint32_t test_live_contexts = 0;
@@ -124,6 +129,19 @@ public:
     UINT32 length;
     ScriptSpan spans[64];
     UINT32 span_count;
+    // The renderer supplies at most 1024 UTF-16 units per run. Unlike script
+    // runs, bidi runs can alternate at every unit (including across fonts).
+    static constexpr UINT32 MAX_BIDI_SPANS = 1024;
+    struct BidiSpan { UINT32 pos, len; UINT8 level; } bidi_spans[MAX_BIDI_SPANS];
+    UINT32 bidi_count = 0;
+
+    UINT8 bidi_level_at(UINT32 pos) const {
+        for (UINT32 i = 0; i < bidi_count; ++i) {
+            if (pos >= bidi_spans[i].pos && pos - bidi_spans[i].pos < bidi_spans[i].len)
+                return bidi_spans[i].level;
+        }
+        return 0;
+    }
 
     TextSourceSink(const WCHAR *t, UINT32 l) : text(t), length(l), span_count(0) {}
 
@@ -195,7 +213,10 @@ public:
         return S_OK;
     }
 
-    HRESULT STDMETHODCALLTYPE SetBidiLevel(UINT32, UINT32, UINT8, UINT8) override {
+    HRESULT STDMETHODCALLTYPE SetBidiLevel(UINT32 pos, UINT32 len, UINT8, UINT8 resolved) override {
+        if (len == 0) return S_OK;
+        if (bidi_count == MAX_BIDI_SPANS) return E_OUTOFMEMORY;
+        bidi_spans[bidi_count++] = {pos, len, resolved};
         return S_OK;
     }
 
@@ -1008,6 +1029,8 @@ int32_t ce_dw_resolve_fonts(
 
 static void append_shaped_segment(
     CeGfxCtx *ctx,
+    const TextSourceSink &bidi_source,
+    uint32_t bidi_offset,
     const uint16_t *seg_text,
     uint32_t seg_len,
     const uint16_t *seg_cols,
@@ -1025,6 +1048,7 @@ static void append_shaped_segment(
 
     const WCHAR *wtext = reinterpret_cast<const WCHAR *>(seg_text);
     TextSourceSink tss(wtext, seg_len);
+
     if (FAILED(ctx->dw_analyzer->AnalyzeScript(&tss, 0, seg_len, &tss))) {
         tss.span_count = 1;
         tss.spans[0] = { 0, seg_len, { 0, DWRITE_SCRIPT_SHAPES_DEFAULT } };
@@ -1050,10 +1074,26 @@ static void append_shaped_segment(
     FLOAT glyph_advances[MAX_GLYPHS_TMP];
     DWRITE_GLYPH_OFFSET glyph_offsets[MAX_GLYPHS_TMP];
 
+    // Intersect script and bidi runs; retain logical terminal cell positions.
+    static constexpr UINT32 MAX_SHAPING_SPANS = TextSourceSink::MAX_BIDI_SPANS + 64;
+    ScriptSpan shaping_spans[MAX_SHAPING_SPANS];
+    UINT32 shaping_count = 0;
     for (UINT32 s = 0; s < tss.span_count; ++s) {
-        UINT32 sp_pos = tss.spans[s].pos;
-        UINT32 sp_len = tss.spans[s].len;
-        if (sp_len == 0 || sp_len > MAX_SEG) continue;
+        UINT32 pos = tss.spans[s].pos;
+        UINT32 end = pos + tss.spans[s].len;
+        if (tss.spans[s].len > MAX_SEG) continue;
+        while (pos < end) {
+            UINT32 next = pos + 1;
+            while (next < end && bidi_source.bidi_level_at(bidi_offset + next) == bidi_source.bidi_level_at(bidi_offset + pos)) ++next;
+            if (shaping_count >= MAX_SHAPING_SPANS) break;
+            shaping_spans[shaping_count++] = {pos, next - pos, tss.spans[s].sa};
+            pos = next;
+        }
+    }
+    for (UINT32 s = 0; s < shaping_count; ++s) {
+        UINT32 sp_pos = shaping_spans[s].pos;
+        UINT32 sp_len = shaping_spans[s].len;
+        BOOL rtl = (bidi_source.bidi_level_at(bidi_offset + sp_pos) & 1) != 0;
 
         UINT32 actual_glyphs = 0;
         UINT32 feature_range_len = sp_len;
@@ -1062,8 +1102,8 @@ static void append_shaped_segment(
             sp_len,
             face,
             FALSE,
-            FALSE,
-            &tss.spans[s].sa,
+            rtl,
+            &shaping_spans[s].sa,
             L"en-US",
             nullptr,
             feat_ptrs,
@@ -1078,6 +1118,16 @@ static void append_shaped_segment(
         );
         if (FAILED(hr) || actual_glyphs == 0 || actual_glyphs > MAX_GLYPHS_TMP) continue;
 
+#if TERMINAL_SHAPING_TESTS
+        if (shaping_trace) {
+            fprintf(stderr, "shape face=%u script=%u shapes=%u rtl=%d text=", font_id, shaping_spans[s].sa.script, shaping_spans[s].sa.shapes, rtl);
+            for (UINT32 i = 0; i < sp_len; ++i) fprintf(stderr, "%04x:%u,", seg_text[sp_pos+i], cluster_map[i]);
+            fprintf(stderr, " gids=");
+            for (UINT32 i = 0; i < actual_glyphs; ++i) fprintf(stderr, "%u,", glyph_indices[i]);
+            fprintf(stderr, "\n");
+        }
+#endif
+
         hr = ctx->dw_analyzer->GetGlyphPlacements(
             wtext + sp_pos,
             cluster_map,
@@ -1089,8 +1139,8 @@ static void append_shaped_segment(
             face,
             em_px,
             FALSE,
-            FALSE,
-            &tss.spans[s].sa,
+            rtl,
+            &shaping_spans[s].sa,
             L"en-US",
             feat_ptrs,
             &feature_range_len,
@@ -1147,7 +1197,7 @@ static void append_shaped_segment(
                 gr.glyphAdvances = glyph_advances + g;
                 gr.glyphOffsets = glyph_offsets + g;
                 gr.isSideways = FALSE;
-                gr.bidiLevel = 0;
+                gr.bidiLevel = bidi_source.bidi_level_at(bidi_offset + sp_pos);
 
                 ComPtr<IDWriteColorGlyphRunEnumerator1> color_enum;
                 DWRITE_GLYPH_IMAGE_FORMATS fmts = (DWRITE_GLYPH_IMAGE_FORMATS)(
@@ -1272,6 +1322,8 @@ int32_t ce_dw_shape_run(
     IDWriteFontFace *nerd_face = metrics->nerd_found ? ctx->fonts[metrics->nerd_font_id].face : nullptr;
 
     TextSourceSink full_src(reinterpret_cast<const WCHAR *>(utf16), utf16_len);
+    HRESULT bidi_hr = ctx->dw_analyzer->AnalyzeBidi(&full_src, 0, utf16_len, &full_src);
+    if (FAILED(bidi_hr)) return bidi_hr;
 
     uint32_t pos = 0;
     while (pos < utf16_len && *out_count < max_glyphs) {
@@ -1288,7 +1340,7 @@ int32_t ce_dw_shape_run(
                 end += nu;
             }
             append_shaped_segment(
-                ctx, utf16 + pos, end - pos, utf16_cols + pos, col_widths + pos,
+                ctx, full_src, pos, utf16 + pos, end - pos, utf16_cols + pos, col_widths + pos,
                 metrics->nerd_font_id, metrics->em_px, 0,
                 out_glyphs, max_glyphs, out_count
             );
@@ -1306,7 +1358,7 @@ int32_t ce_dw_shape_run(
                 end += nu;
             }
             append_shaped_segment(
-                ctx, utf16 + pos, end - pos, utf16_cols + pos, col_widths + pos,
+                ctx, full_src, pos, utf16 + pos, end - pos, utf16_cols + pos, col_widths + pos,
                 base_font_id, metrics->em_px, enable_ligatures,
                 out_glyphs, max_glyphs, out_count
             );
@@ -1332,6 +1384,9 @@ int32_t ce_dw_shape_run(
                 mapped_font.put(),
                 &scale
             );
+#if TERMINAL_SHAPING_TESTS
+            if (shaping_trace) fprintf(stderr, "fallback pos=%u len=%u hr=%08lx font=%d scale=%g\n", pos, mapped_len, (unsigned long)hr, mapped_font ? 1 : 0, scale);
+#endif
             if (SUCCEEDED(hr) && mapped_len > 0) {
                 uint32_t seg_fid = base_font_id;
                 if (mapped_font) {
@@ -1341,7 +1396,7 @@ int32_t ce_dw_shape_run(
                     }
                 }
                 append_shaped_segment(
-                    ctx, utf16 + pos, mapped_len, utf16_cols + pos, col_widths + pos,
+                    ctx, full_src, pos, utf16 + pos, mapped_len, utf16_cols + pos, col_widths + pos,
                     seg_fid, metrics->em_px * scale, 0,
                     out_glyphs, max_glyphs, out_count
                 );
@@ -1352,7 +1407,7 @@ int32_t ce_dw_shape_run(
 
         // Fallback if MapCharacters unavailable or failed: emit with primary face (.notdef box)
         append_shaped_segment(
-            ctx, utf16 + pos, cp_units, utf16_cols + pos, col_widths + pos,
+            ctx, full_src, pos, utf16 + pos, cp_units, utf16_cols + pos, col_widths + pos,
             base_font_id, metrics->em_px, 0,
             out_glyphs, max_glyphs, out_count
         );
@@ -1461,3 +1516,7 @@ uint32_t ce_dw_get_font_name(
 }
 
 } // extern "C"
+
+#if TERMINAL_SHAPING_TESTS
+#include "../../tests/dwrite_fixture.h"
+#endif

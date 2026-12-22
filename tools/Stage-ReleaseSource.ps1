@@ -13,7 +13,7 @@ foreach($dir in @('src','shaders','config','shell-integration','examples','tests
   $paths.Add([IO.Path]::GetRelativePath($root,$file.FullName).Replace('\','/'))
  }
 }
-foreach($file in @('vendor/tomlc17/LICENSE','vendor/tomlc17/tomlc17.c','vendor/tomlc17/tomlc17.h')) { $paths.Add($file) }
+foreach($file in @('vendor/tomlc17/LICENSE','vendor/tomlc17/tomlc17.c','vendor/tomlc17/tomlc17.h','tests/fixtures/fonts/NotoSansArabic.ttf')) { $paths.Add($file) }
 $inventory=@($paths | Select-Object -Unique)
 [array]::Sort($inventory,[StringComparer]::Ordinal)
 New-Item -ItemType Directory -Path $out | Out-Null

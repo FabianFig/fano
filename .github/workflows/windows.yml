@@ -14,6 +14,21 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Record Windows shaping environment
+        shell: pwsh
+        env:
+          WORKFLOW_REVISION: ${{ github.workflow_sha }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          git rev-parse HEAD
+          Write-Output "Workflow=$env:WORKFLOW_REF revision=$env:WORKFLOW_REVISION"
+          Write-Output "ImageOS=$env:ImageOS ImageVersion=$env:ImageVersion architecture=$env:RUNNER_ARCH OS=$([Environment]::OSVersion.VersionString)"
+          foreach ($name in 'cascadiacode.ttf','consola.ttf','segoeui.ttf','arial.ttf','seguiemj.ttf','msyh.ttc','meiryo.ttc') {
+            $path = Join-Path "$env:WINDIR/Fonts" $name
+            if (Test-Path -LiteralPath $path) {
+              Write-Output "$name SHA256=$((Get-FileHash -LiteralPath $path).Hash) version=$((Get-Item -LiteralPath $path).VersionInfo.FileVersion)"
+            } else { Write-Output "$name absent" }
+          }
       - name: Acquire pinned toolchain and libraries
         shell: pwsh
         run: .\tools\Acquire-BuildDependencies.ps1 -Download

@@ -6,6 +6,7 @@ Fano's MIT licence is in `LICENSE`. These third-party components retain their ow
 - `tomlc17`, commit `93f6a3eedeaeba594cd6b8831222e1e036823142`: MIT. Its C source is compiled into Fano. [Upstream licence](https://github.com/cktan/tomlc17/blob/93f6a3eedeaeba594cd6b8831222e1e036823142/LICENSE).
 - Zig 0.17.1 is a build-time tool, not a runtime dependency. Its archive contains the MIT/Expat licence and notices. [Upstream licence](https://github.com/ziglang/zig/blob/0.17.1/LICENSE).
 - Windows inbox ConPTY and Windows system libraries are supplied by Windows and are not redistributed by Fano.
+- The source test suite includes unmodified Noto Sans Arabic under SIL OFL 1.1. Its pinned provenance and complete licence are in `tests/fixtures/fonts/`; it is loaded privately by tests and excluded from portable application packages.
 - Microsoft preview ConPTY is not included in source or portable archives. Fano does not grant permission to redistribute it.
 
 ## Code included in the pinned runtime and executable
