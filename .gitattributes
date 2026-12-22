@@ -2,3 +2,4 @@ vendor/tomlc17/LICENSE text eol=lf
 vendor/tomlc17/tomlc17.h text eol=lf
 vendor/tomlc17/tomlc17.c text eol=lf
 tests/fixtures/fonts/OFL.txt text eol=lf
+*.zig text eol=lf
